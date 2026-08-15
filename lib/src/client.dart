@@ -202,7 +202,7 @@ final class DirectSuiteTransport implements SuiteTransport {
       final probe = File(
         p.join(
           resolvedParent,
-          '.sqlite_loom_suite_probe_${pid}_${DateTime.now().microsecondsSinceEpoch}',
+          '.sqlite_loom_suite_probe_${pid}_${newSuiteToken()}',
         ),
       );
       await probe.writeAsBytes(const [1], flush: true);
