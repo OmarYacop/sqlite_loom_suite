@@ -12,6 +12,9 @@ topics:
   - persistence
   - coordination
 
+executables:
+  sqlite_loom_suite_doctor: sqlite_loom_suite_doctor
+
 environment:
   sdk: ^3.13.0
   flutter: '>=3.3.0'

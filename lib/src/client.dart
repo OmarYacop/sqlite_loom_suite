@@ -11,6 +11,7 @@ import '../sqlite_loom_suite_platform_interface.dart';
 import 'database.dart';
 import 'failures.dart';
 import 'models.dart';
+import 'preflight.dart';
 import 'services.dart';
 
 /// Dependency-injectable storage/IPC boundary.
@@ -124,6 +125,11 @@ final class DirectSuiteTransport implements SuiteTransport {
         await (pathResolver?.call(configuration) ??
             _resolvePath(configuration));
     await _validateLocalPath(path);
+    final preflight = await SuitePreflight.check(
+      configuration,
+      resolvedDatabasePath: path,
+    );
+    preflight.throwIfUnsafe();
     final database = SuiteDatabase(
       configuration,
       _factory ?? sqflite.databaseFactory,
@@ -265,6 +271,13 @@ final class SuiteClient {
     DbObserver? observer,
   }) async {
     final selected = transport ?? DirectSuiteTransport();
+    if (selected.kind != configuration.transport ||
+        selected.role != configuration.role) {
+      throw const SuiteException(
+        SuiteFailureCode.invalidConfiguration,
+        'Configuration role/transport does not match the selected transport; use a platform-specific SuiteConfiguration factory',
+      );
+    }
     final session = await selected.open(configuration, observer: observer);
     final client = SuiteClient._(configuration, selected, session);
     await client.apps.register();

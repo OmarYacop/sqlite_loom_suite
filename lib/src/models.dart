@@ -83,6 +83,49 @@ enum SuiteTransportKind { direct, androidBroker }
 
 enum SuiteRole { host, client }
 
+/// One application expected to participate in a deployed suite.
+final class SuiteExpectedApp {
+  const SuiteExpectedApp({required this.appId, required this.protocol});
+
+  final SuiteAppId appId;
+  final SuiteProtocolRange protocol;
+}
+
+/// Optional deployment contract shared by every application in a suite.
+///
+/// Supplying this catches accidental app IDs and conflicting schema ownership
+/// before an application can access shared state. Keep released protocol ranges
+/// overlapping while older application versions may still be installed.
+final class SuiteDeploymentManifest {
+  SuiteDeploymentManifest({
+    required this.schemaOwnerAppId,
+    required Iterable<SuiteExpectedApp> expectedApps,
+  }) : expectedApps = _expectedAppMap(expectedApps) {
+    if (this.expectedApps.isEmpty ||
+        !this.expectedApps.containsKey(schemaOwnerAppId)) {
+      throw const SuiteException(
+        SuiteFailureCode.invalidConfiguration,
+        'The deployment manifest must include its schema owner',
+      );
+    }
+    final highestMinimum = this.expectedApps.values
+        .map((app) => app.protocol.minimum)
+        .reduce((left, right) => left > right ? left : right);
+    final lowestMaximum = this.expectedApps.values
+        .map((app) => app.protocol.maximum)
+        .reduce((left, right) => left < right ? left : right);
+    if (highestMinimum > lowestMaximum) {
+      throw const SuiteException(
+        SuiteFailureCode.invalidConfiguration,
+        'Expected application protocol ranges do not overlap',
+      );
+    }
+  }
+
+  final SuiteAppId schemaOwnerAppId;
+  final Map<SuiteAppId, SuiteExpectedApp> expectedApps;
+}
+
 /// Explicit, immutable runtime configuration.
 final class SuiteConfiguration {
   SuiteConfiguration({
@@ -98,6 +141,9 @@ final class SuiteConfiguration {
     this.appleAppGroup,
     this.androidAuthority,
     this.windowsPublisherCacheFolder,
+    this.deployment,
+    this.allowExistingDatabase = false,
+    this.allowUnsafeSharedPath = false,
     this.maxValueBytes = 256 * 1024,
     this.maxNamespaceBytes = 4 * 1024 * 1024,
     this.maxEventBytes = 256 * 1024,
@@ -121,7 +167,144 @@ final class SuiteConfiguration {
       );
     }
     _assertJson(metadata, 'metadata');
+    final expected = deployment?.expectedApps[appId];
+    if (deployment != null && expected == null) {
+      throw const SuiteException(
+        SuiteFailureCode.invalidConfiguration,
+        'The current appId is not declared in the deployment manifest',
+      );
+    }
+    if (expected != null &&
+        (protocol.maximum < expected.protocol.minimum ||
+            protocol.minimum > expected.protocol.maximum)) {
+      throw const SuiteException(
+        SuiteFailureCode.invalidConfiguration,
+        'The application protocol does not overlap its deployment manifest',
+      );
+    }
   }
+
+  /// Creates a direct Apple configuration using an App Group container.
+  factory SuiteConfiguration.appleAppGroup({
+    required SuiteId suiteId,
+    required SuiteAppId appId,
+    required String appName,
+    required String appVersion,
+    required String appGroup,
+    SuiteProtocolRange protocol = const SuiteProtocolRange(
+      minimum: 1,
+      maximum: 1,
+    ),
+    SuiteCapabilities? capabilities,
+    SuiteDeploymentManifest? deployment,
+    Map<String, Object?> metadata = const {},
+  }) => SuiteConfiguration(
+    suiteId: suiteId,
+    appId: appId,
+    appName: appName,
+    appVersion: appVersion,
+    appleAppGroup: appGroup,
+    role: SuiteRole.host,
+    protocol: protocol,
+    capabilities: capabilities,
+    deployment: deployment,
+    metadata: metadata,
+  );
+
+  /// Creates an Android host configuration for its private broker database.
+  factory SuiteConfiguration.androidHost({
+    required SuiteId suiteId,
+    required SuiteAppId appId,
+    required String appName,
+    required String appVersion,
+    required String authority,
+    SuiteProtocolRange protocol = const SuiteProtocolRange(
+      minimum: 1,
+      maximum: 1,
+    ),
+    SuiteDeploymentManifest? deployment,
+  }) => SuiteConfiguration(
+    suiteId: suiteId,
+    appId: appId,
+    appName: appName,
+    appVersion: appVersion,
+    androidAuthority: authority,
+    role: SuiteRole.host,
+    protocol: protocol,
+    deployment: deployment,
+  );
+
+  /// Creates an Android client configuration for the signature broker.
+  factory SuiteConfiguration.androidClient({
+    required SuiteId suiteId,
+    required SuiteAppId appId,
+    required String appName,
+    required String appVersion,
+    required String authority,
+    SuiteProtocolRange protocol = const SuiteProtocolRange(
+      minimum: 1,
+      maximum: 1,
+    ),
+    SuiteDeploymentManifest? deployment,
+  }) => SuiteConfiguration(
+    suiteId: suiteId,
+    appId: appId,
+    appName: appName,
+    appVersion: appVersion,
+    androidAuthority: authority,
+    role: SuiteRole.client,
+    transport: SuiteTransportKind.androidBroker,
+    protocol: protocol,
+    deployment: deployment,
+  );
+
+  /// Creates a desktop direct configuration with an explicit shared file.
+  factory SuiteConfiguration.desktop({
+    required SuiteId suiteId,
+    required SuiteAppId appId,
+    required String appName,
+    required String appVersion,
+    required String databasePath,
+    SuiteProtocolRange protocol = const SuiteProtocolRange(
+      minimum: 1,
+      maximum: 1,
+    ),
+    SuiteDeploymentManifest? deployment,
+    bool allowUnsafeSharedPath = false,
+  }) => SuiteConfiguration(
+    suiteId: suiteId,
+    appId: appId,
+    appName: appName,
+    appVersion: appVersion,
+    databasePath: databasePath,
+    role: SuiteRole.host,
+    protocol: protocol,
+    deployment: deployment,
+    allowUnsafeSharedPath: allowUnsafeSharedPath,
+  );
+
+  /// Creates a packaged Windows configuration using publisher-owned storage.
+  factory SuiteConfiguration.windowsPublisherCache({
+    required SuiteId suiteId,
+    required SuiteAppId appId,
+    required String appName,
+    required String appVersion,
+    required String folderName,
+    SuiteProtocolRange protocol = const SuiteProtocolRange(
+      minimum: 1,
+      maximum: 1,
+    ),
+    SuiteDeploymentManifest? deployment,
+  }) => SuiteConfiguration(
+    suiteId: suiteId,
+    appId: appId,
+    appName: appName,
+    appVersion: appVersion,
+    windowsPublisherCacheFolder: folderName,
+    role: SuiteRole.host,
+    protocol: protocol,
+    deployment: deployment,
+  );
 
   final SuiteId suiteId;
   final SuiteAppId appId;
@@ -137,12 +320,35 @@ final class SuiteConfiguration {
 
   /// Manifest-declared PublisherCacheFolder subfolder for packaged Windows apps.
   final String? windowsPublisherCacheFolder;
+  final SuiteDeploymentManifest? deployment;
+
+  /// Allows adopting a file containing non-suite tables. Keep false normally.
+  final bool allowExistingDatabase;
+
+  /// Allows a path identified as synchronized/network storage. Discouraged.
+  final bool allowUnsafeSharedPath;
   final int maxValueBytes;
   final int maxNamespaceBytes;
   final int maxEventBytes;
   final Duration busyTimeout;
   final Duration pollInterval;
   final Map<String, Object?> metadata;
+}
+
+Map<SuiteAppId, SuiteExpectedApp> _expectedAppMap(
+  Iterable<SuiteExpectedApp> apps,
+) {
+  final result = <SuiteAppId, SuiteExpectedApp>{};
+  for (final app in apps) {
+    if (result.containsKey(app.appId)) {
+      throw const SuiteException(
+        SuiteFailureCode.invalidConfiguration,
+        'Deployment manifest contains a duplicate appId',
+      );
+    }
+    result[app.appId] = app;
+  }
+  return Map.unmodifiable(result);
 }
 
 /// A JSON-compatible shared value and its monotonic revision.

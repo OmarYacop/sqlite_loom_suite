@@ -13,7 +13,8 @@
 </array>
 ```
 
-4. Pass that exact identifier as `appleAppGroup`.
+4. Pass that exact identifier through
+   `SuiteConfiguration.appleAppGroup(...)`.
 
 The plugin calls the official container URL API; it never constructs the physical group path. It creates `Library/Application Support/sqlite_loom_suite` inside the returned container and verifies writability. Database, WAL, and SHM remain together. Darwin notifications are best-effort hints; polling is authoritative.
 
@@ -23,7 +24,7 @@ App Groups can also support Keychain sharing, but credentials belong in a correc
 
 ## Android
 
-Android never uses `sharedUserId`, world-readable files, or external shared storage. Configure one host and one or more clients using [HOST_CLIENT.md](HOST_CLIENT.md). The host owns a private SQLite file. The provider authority must be unique and the permission must be signature-level. If the host is missing/uninstalled, clients receive `hostUnavailable`; data is removed with the host's private storage.
+Android never uses `sharedUserId`, world-readable files, or external shared storage. Configure one host and one or more clients using [HOST_CLIENT.md](HOST_CLIENT.md). The host owns a private SQLite file. The provider authority must be unique and the permission must be signature-level. Runtime inspection verifies the provider is exported, permission-bound, and does not grant URIs before the first handshake. If the host is missing/uninstalled, clients receive `hostUnavailable`; data is removed with the host's private storage.
 
 ## Windows packaged
 

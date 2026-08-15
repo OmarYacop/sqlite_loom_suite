@@ -8,7 +8,7 @@ import 'package:sqlite_loom/sqlite_loom.dart';
 import 'failures.dart';
 import 'models.dart';
 
-const int suiteSchemaVersion = 2;
+const int suiteSchemaVersion = 3;
 const int suiteProtocolVersion = 1;
 
 const _metadataTable = DbTableId('suite_metadata');
@@ -109,6 +109,15 @@ Future<void> _migration2(DbMigrationContext db) async {
   );
 }
 
+Future<void> _migration3(DbMigrationContext db) async {
+  await db.execute(
+    'ALTER TABLE suite_metadata ADD COLUMN installation_id TEXT',
+  );
+  await db.execute(
+    'ALTER TABLE suite_metadata ADD COLUMN schema_owner_app_id TEXT',
+  );
+}
+
 final suiteProject = SqliteLoomProject([
   const CallbackDbMigration(
     version: 1,
@@ -121,6 +130,12 @@ final suiteProject = SqliteLoomProject([
     name: 'event_and_registry_indexes',
     checksum: 'sqlite-loom-suite-v2',
     up: _migration2,
+  ),
+  const CallbackDbMigration(
+    version: 3,
+    name: 'persistent_suite_identity',
+    checksum: 'sqlite-loom-suite-v3',
+    up: _migration3,
   ),
 ]);
 
@@ -231,9 +246,27 @@ final class SuiteDatabase {
     final tables = await db.rawQuery(
       "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'suite_metadata'",
     );
-    if (tables.isEmpty) return;
+    if (tables.isEmpty) {
+      final existing = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table' "
+        "AND name NOT LIKE 'sqlite_%' AND name != 'android_metadata'",
+      );
+      if (existing.isNotEmpty && !configuration.allowExistingDatabase) {
+        throw const SuiteException(
+          SuiteFailureCode.invalidConfiguration,
+          'Refusing to adopt a database containing non-suite tables; use a dedicated suite database or explicitly set allowExistingDatabase',
+        );
+      }
+      return;
+    }
     final rows = await db.query('suite_metadata', limit: 1);
     if (rows.isEmpty) return;
+    if (rows.first['suite_id'] != configuration.suiteId.value) {
+      throw const SuiteException(
+        SuiteFailureCode.invalidConfiguration,
+        'Database belongs to a different suite',
+      );
+    }
     final schema = rows.first['schema_version'] as int;
     final protocol = rows.first['protocol_version'] as int;
     if (schema > suiteSchemaVersion ||
@@ -257,6 +290,9 @@ final class SuiteDatabase {
           'protocol_version': suiteProtocolVersion,
           'revision': 0,
           'created_at': now,
+          'installation_id': newSuiteToken(),
+          'schema_owner_app_id':
+              configuration.deployment?.schemaOwnerAppId.value,
         });
       } else if (rows.first['suite_id'] != configuration.suiteId.value) {
         throw const SuiteException(
@@ -264,9 +300,24 @@ final class SuiteDatabase {
           'Database belongs to a different suite',
         );
       } else {
+        final configuredOwner =
+            configuration.deployment?.schemaOwnerAppId.value;
+        final storedOwner = rows.first['schema_owner_app_id'] as String?;
+        if (configuredOwner != null &&
+            storedOwner != null &&
+            configuredOwner != storedOwner) {
+          throw const SuiteException(
+            SuiteFailureCode.invalidConfiguration,
+            'Deployment manifest conflicts with the stored schema owner',
+          );
+        }
         await txn.update('suite_metadata', {
           'schema_version': suiteSchemaVersion,
           'protocol_version': suiteProtocolVersion,
+          if (rows.first['installation_id'] == null)
+            'installation_id': newSuiteToken(),
+          if (storedOwner == null && configuredOwner != null)
+            'schema_owner_app_id': configuredOwner,
         });
       }
     });

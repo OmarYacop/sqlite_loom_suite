@@ -22,6 +22,10 @@ abstract class SqliteLoomSuitePlatform extends PlatformInterface {
 
   Future<void> postInvalidation(String suiteId) async {}
 
+  /// Returns non-secret Android provider and permission configuration facts.
+  Future<Map<String, Object?>> inspectAndroidBroker(String authority) =>
+      throw UnimplementedError('Android broker inspection is unavailable');
+
   Future<Map<String, Object?>> brokerCall(
     String authority,
     String method,

@@ -67,6 +67,91 @@ void main() {
       );
     });
 
+    test('safe factories and deployment manifests reject accidental apps', () {
+      final owner = SuiteAppId('example.publisher.owner');
+      final manifest = SuiteDeploymentManifest(
+        schemaOwnerAppId: owner,
+        expectedApps: [
+          SuiteExpectedApp(
+            appId: owner,
+            protocol: const SuiteProtocolRange(minimum: 1, maximum: 1),
+          ),
+        ],
+      );
+      final apple = SuiteConfiguration.appleAppGroup(
+        suiteId: SuiteId('example.publisher.shared'),
+        appId: owner,
+        appName: 'Owner',
+        appVersion: '1',
+        appGroup: 'group.example.publisher.shared',
+        deployment: manifest,
+      );
+      expect(apple.appleAppGroup, 'group.example.publisher.shared');
+      expect(apple.deployment!.schemaOwnerAppId, owner);
+      final android = SuiteConfiguration.androidClient(
+        suiteId: SuiteId('example.publisher.shared'),
+        appId: owner,
+        appName: 'Owner',
+        appVersion: '1',
+        authority: 'example.publisher.shared.sqlite_loom_suite',
+        deployment: manifest,
+      );
+      expect(android.role, SuiteRole.client);
+      expect(android.transport, SuiteTransportKind.androidBroker);
+      expect(
+        () => SuiteDeploymentManifest(
+          schemaOwnerAppId: owner,
+          expectedApps: [
+            SuiteExpectedApp(
+              appId: owner,
+              protocol: const SuiteProtocolRange(minimum: 1, maximum: 1),
+            ),
+            SuiteExpectedApp(
+              appId: owner,
+              protocol: const SuiteProtocolRange(minimum: 1, maximum: 1),
+            ),
+          ],
+        ),
+        throwsA(isA<SuiteException>()),
+      );
+      expect(
+        () => SuiteConfiguration.desktop(
+          suiteId: SuiteId('example.publisher.shared'),
+          appId: SuiteAppId('example.publisher.unexpected'),
+          appName: 'Unexpected',
+          appVersion: '1',
+          databasePath: databasePath,
+          deployment: manifest,
+        ),
+        throwsA(isA<SuiteException>()),
+      );
+      expect(
+        () => SuiteClient.open(
+          SuiteConfiguration(
+            suiteId: SuiteId('example.publisher.shared'),
+            appId: SuiteAppId('example.publisher.client'),
+            appName: 'Client',
+            appVersion: '1',
+          ),
+          transport: transport(),
+        ),
+        throwsA(isA<SuiteException>()),
+      );
+    });
+
+    test('preflight rejects synchronized database paths', () async {
+      final report = await SuitePreflight.check(
+        configuration('example.publisher.app_a'),
+        resolvedDatabasePath: p.join(
+          temporary.path,
+          'Dropbox',
+          'suite.sqlite3',
+        ),
+      );
+      expect(report.isSafe, isFalse);
+      expect(report.throwIfUnsafe, throwsA(isA<SuiteException>()));
+    });
+
     test('returns explicit compatibility outcomes', () async {
       final client = await open('example.publisher.app_a');
       addTearDown(client.close);
@@ -370,6 +455,99 @@ void main() {
       );
       expect(indexes, hasLength(1));
     });
+
+    test(
+      'refuses to adopt an application database without explicit opt-in',
+      () async {
+        final raw = await databaseFactoryFfi.openDatabase(databasePath);
+        await raw.execute(
+          'CREATE TABLE private_records (id INTEGER PRIMARY KEY)',
+        );
+        await raw.close();
+        expect(
+          () => open('example.publisher.app_a'),
+          throwsA(
+            isA<SuiteException>().having(
+              (error) => error.code,
+              'code',
+              SuiteFailureCode.invalidConfiguration,
+            ),
+          ),
+        );
+        final adoptedPath = p.join(temporary.path, 'adopted.sqlite3');
+        final adoptedRaw = await databaseFactoryFfi.openDatabase(adoptedPath);
+        await adoptedRaw.execute(
+          'CREATE TABLE private_records (id INTEGER PRIMARY KEY)',
+        );
+        await adoptedRaw.close();
+        final optedIn = SuiteConfiguration(
+          suiteId: SuiteId('example.publisher.shared'),
+          appId: SuiteAppId('example.publisher.app_a'),
+          appName: 'App A',
+          appVersion: '1',
+          role: SuiteRole.host,
+          allowExistingDatabase: true,
+        );
+        final client = await SuiteClient.open(
+          optedIn,
+          transport: transport(adoptedPath),
+        );
+        addTearDown(client.close);
+        expect(
+          await client.loom.rawRead(
+            "SELECT name FROM sqlite_master WHERE name = 'private_records'",
+          ),
+          hasLength(1),
+        );
+      },
+    );
+
+    test(
+      'persists schema ownership and rejects conflicting manifests',
+      () async {
+        final appA = SuiteAppId('example.publisher.app_a');
+        final appB = SuiteAppId('example.publisher.app_b');
+        SuiteDeploymentManifest manifest(SuiteAppId owner) =>
+            SuiteDeploymentManifest(
+              schemaOwnerAppId: owner,
+              expectedApps: [
+                SuiteExpectedApp(
+                  appId: appA,
+                  protocol: const SuiteProtocolRange(minimum: 1, maximum: 1),
+                ),
+                SuiteExpectedApp(
+                  appId: appB,
+                  protocol: const SuiteProtocolRange(minimum: 1, maximum: 1),
+                ),
+              ],
+            );
+        SuiteConfiguration configured(SuiteAppId app, SuiteAppId owner) =>
+            SuiteConfiguration(
+              suiteId: SuiteId('example.publisher.shared'),
+              appId: app,
+              appName: app.value,
+              appVersion: '1',
+              role: SuiteRole.host,
+              deployment: manifest(owner),
+            );
+
+        final first = await SuiteClient.open(
+          configured(appA, appA),
+          transport: transport(),
+        );
+        final metadata = await first.loom.rawRead(
+          'SELECT installation_id, schema_owner_app_id FROM suite_metadata',
+        );
+        expect(metadata.single['installation_id'], isNotEmpty);
+        expect(metadata.single['schema_owner_app_id'], appA.value);
+        await first.close();
+        expect(
+          () =>
+              SuiteClient.open(configured(appB, appB), transport: transport()),
+          throwsA(isA<SuiteException>()),
+        );
+      },
+    );
 
     test('rejects a newer schema before migration-dependent access', () async {
       final client = await open('example.publisher.app_a');

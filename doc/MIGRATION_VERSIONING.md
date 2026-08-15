@@ -18,6 +18,11 @@ Each app declares an inclusive `SuiteProtocolRange`. The host stores the active 
 4. Keep defaults meaningful to older readers and avoid changing existing column semantics in place.
 5. Add deterministic migration tests from every historical schema version.
 6. Verify multi-connection startup; only the Apple/desktop direct processes or Android host migrate, while SQLite transactions and the bounded busy timeout serialize contenders.
+7. Declare one stable schema owner in `SuiteDeploymentManifest`. The first
+   declared owner is persisted and conflicting declarations fail closed.
+8. Do not point the suite at an existing application database. Adoption
+   requires the explicit `allowExistingDatabase: true` acknowledgement and a
+   product-level migration plan.
 
 ## Upgrade sequence
 

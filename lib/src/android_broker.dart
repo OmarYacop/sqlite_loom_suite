@@ -50,6 +50,22 @@ final class AndroidBrokerTransport implements SuiteTransport {
         'Android provider authority is required',
       );
     }
+    final inspection = await _inspectBroker(authority);
+    if (inspection['found'] != true) {
+      throw const SuiteException(
+        SuiteFailureCode.hostUnavailable,
+        'No ContentProvider is registered for the configured authority',
+      );
+    }
+    if (inspection['exported'] != true ||
+        inspection['signatureProtected'] != true ||
+        inspection['grantUriPermissions'] == true ||
+        inspection['readPermission'] != inspection['writePermission']) {
+      throw const SuiteException(
+        SuiteFailureCode.unauthorized,
+        'The suite provider must be exported, use one signature permission for reads and writes, and disable URI grants',
+      );
+    }
     final bridge = _AndroidBridge(_platform, authority, configuration.suiteId);
     final handshake = await bridge.call('handshake', {
       'protocolMin': configuration.protocol.minimum,
@@ -63,6 +79,17 @@ final class AndroidBrokerTransport implements SuiteTransport {
       );
     }
     return _AndroidBrokerSession(configuration, bridge);
+  }
+
+  Future<Map<String, Object?>> _inspectBroker(String authority) async {
+    try {
+      return await _platform.inspectAndroidBroker(authority);
+    } on PlatformException catch (error) {
+      throw SuiteException(
+        SuiteFailureCode.hostUnavailable,
+        error.message ?? 'Unable to inspect the Android suite provider',
+      );
+    }
   }
 
   @override

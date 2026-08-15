@@ -30,7 +30,7 @@ jobs:
           database_path="$RUNNER_TEMP/sqlite_loom_suite_process.sqlite3"
           dart run test/support/process_writer.dart write "$database_path"
           dart run test/support/process_writer.dart verify "$database_path"
-      - run: dart format --output=none --set-exit-if-changed lib test example/lib
+      - run: dart format --output=none --set-exit-if-changed lib test example/lib bin
       - run: flutter analyze
       - run: flutter test
 
@@ -52,6 +52,7 @@ jobs:
         working-directory: example
       - run: flutter build apk --debug --flavor client --target lib/android_client.dart
         working-directory: example
+      - run: dart run sqlite_loom_suite:sqlite_loom_suite_doctor --project example --android-authority example.publisher.shared.sqlite_loom_suite --android-role both
       - run: ./gradlew testDebugUnitTest
         working-directory: example/android
 

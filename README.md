@@ -57,6 +57,54 @@ await client.close();
 
 Linux and unpackaged Windows callers pass an absolute `databasePath` or inject `DirectSuiteTransport(pathResolver: ...)`. Packaged Windows callers pass `windowsPublisherCacheFolder`. Android clients use `AndroidBrokerTransport`; see [the host/client guide](https://github.com/OmarYacop/sqlite_loom_suite/blob/main/doc/HOST_CLIENT.md).
 
+## Deployment guardrails
+
+Prefer the platform-specific factories (`SuiteConfiguration.appleAppGroup`,
+`.androidHost`, `.androidClient`, `.windowsPublisherCache`, and `.desktop`) so
+incompatible role and transport combinations are not assembled by hand. For
+production suites, declare the same deployment contract in every app:
+
+```dart
+final deployment = SuiteDeploymentManifest(
+  schemaOwnerAppId: SuiteAppId('example.publisher.host'),
+  expectedApps: [
+    SuiteExpectedApp(
+      appId: SuiteAppId('example.publisher.host'),
+      protocol: const SuiteProtocolRange(minimum: 1, maximum: 1),
+    ),
+    SuiteExpectedApp(
+      appId: SuiteAppId('example.publisher.client'),
+      protocol: const SuiteProtocolRange(minimum: 1, maximum: 1),
+    ),
+  ],
+);
+```
+
+Direct transports automatically run `SuitePreflight` before opening. Android
+clients inspect the installed provider and reject missing, non-exported,
+URI-granting, or non-signature-protected brokers before the handshake. Suite
+metadata permanently records a random installation identity and the first
+declared schema owner; conflicting owners fail closed.
+
+A file containing non-suite tables is rejected by default. Only a deliberate
+domain-database migration may set `allowExistingDatabase: true`; doing so gives
+every participating direct app access to the entire file. Known cloud/network
+paths and world-writable Unix directories are also rejected. The
+`allowUnsafeSharedPath` escape hatch is intended only for environments whose
+security is established outside the package.
+
+Validate application manifests, entitlements, and desktop paths before a
+release:
+
+```sh
+dart run sqlite_loom_suite:sqlite_loom_suite_doctor \
+  --project . \
+  --apple-group group.example.publisher.shared \
+  --android-authority example.publisher.shared.sqlite_loom_suite
+```
+
+See the [deployment checklist](https://github.com/OmarYacop/sqlite_loom_suite/blob/main/doc/DEPLOYMENT_CHECKLIST.md).
+
 ## Shared values
 
 ```dart
@@ -148,6 +196,7 @@ Payloads and values are excluded from database observations by default. Treat ap
 - [Platform setup](https://github.com/OmarYacop/sqlite_loom_suite/blob/main/doc/PLATFORMS.md)
 - [Android host/client setup](https://github.com/OmarYacop/sqlite_loom_suite/blob/main/doc/HOST_CLIENT.md)
 - [Migration and versioning](https://github.com/OmarYacop/sqlite_loom_suite/blob/main/doc/MIGRATION_VERSIONING.md)
+- [Deployment checklist](https://github.com/OmarYacop/sqlite_loom_suite/blob/main/doc/DEPLOYMENT_CHECKLIST.md)
 - [Troubleshooting](https://github.com/OmarYacop/sqlite_loom_suite/blob/main/doc/TROUBLESHOOTING.md)
 - [Threat model](https://github.com/OmarYacop/sqlite_loom_suite/blob/main/doc/THREAT_MODEL.md)
 - [Contributing](https://github.com/OmarYacop/sqlite_loom_suite/blob/main/CONTRIBUTING.md)

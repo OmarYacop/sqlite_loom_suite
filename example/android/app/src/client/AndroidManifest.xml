@@ -1,4 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="example.publisher.permission.SQLITE_LOOM_SUITE" />
+    <queries>
+        <provider android:authorities="example.publisher.shared.sqlite_loom_suite" />
+    </queries>
     <application />
 </manifest>

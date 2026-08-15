@@ -1,17 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:sqlite_loom_suite/sqlite_loom_suite.dart';
 
+import 'deployment.dart';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final client = await SuiteClient.open(
-    SuiteConfiguration(
+    SuiteConfiguration.androidClient(
       suiteId: SuiteId('example.publisher.shared'),
       appId: SuiteAppId('example.publisher.app_a'),
       appName: 'Example App A',
       appVersion: '1.0.0',
-      role: SuiteRole.client,
-      transport: SuiteTransportKind.androidBroker,
-      androidAuthority: 'example.publisher.shared.sqlite_loom_suite',
+      authority: 'example.publisher.shared.sqlite_loom_suite',
+      deployment: exampleDeployment,
     ),
     transport: AndroidBrokerTransport(),
   );

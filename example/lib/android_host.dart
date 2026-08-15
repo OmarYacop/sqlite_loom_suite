@@ -3,15 +3,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:sqlite_loom_suite/sqlite_loom_suite.dart';
 
+import 'deployment.dart';
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final host = await SuiteHost.open(
-    SuiteConfiguration(
+    SuiteConfiguration.androidHost(
       suiteId: SuiteId('example.publisher.shared'),
       appId: SuiteAppId('example.publisher.host'),
       appName: 'Example Suite Host',
       appVersion: '1.0.0',
-      role: SuiteRole.host,
+      authority: 'example.publisher.shared.sqlite_loom_suite',
+      deployment: exampleDeployment,
     ),
   );
   await host.client.values.write('demo', 'host_ready', true);

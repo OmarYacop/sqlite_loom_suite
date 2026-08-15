@@ -34,12 +34,12 @@ Initialize the host before expecting client traffic:
 
 ```dart
 final host = await SuiteHost.open(
-  SuiteConfiguration(
+  SuiteConfiguration.androidHost(
     suiteId: SuiteId('example.publisher.shared'),
     appId: SuiteAppId('example.publisher.host'),
     appName: 'Example Host',
     appVersion: '1.0.0',
-    role: SuiteRole.host,
+    authority: 'example.publisher.shared.sqlite_loom_suite',
   ),
 );
 ```
@@ -51,19 +51,24 @@ The host creates/migrates `sqlite_loom_suite/<suite id>.sqlite3` in private inte
 ```xml
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="example.publisher.permission.SQLITE_LOOM_SUITE" />
+  <queries>
+    <provider android:authorities="example.publisher.shared.sqlite_loom_suite" />
+  </queries>
 </manifest>
 ```
 
+The `queries` entry lets the package manager inspect the provider configuration
+on Android versions that filter package visibility. It does not grant access;
+the signature permission and runtime same-signer check remain authoritative.
+
 ```dart
 final client = await SuiteClient.open(
-  SuiteConfiguration(
+  SuiteConfiguration.androidClient(
     suiteId: SuiteId('example.publisher.shared'),
     appId: SuiteAppId('example.publisher.app_a'),
     appName: 'Example App A',
     appVersion: '1.0.0',
-    role: SuiteRole.client,
-    transport: SuiteTransportKind.androidBroker,
-    androidAuthority: 'example.publisher.shared.sqlite_loom_suite',
+    authority: 'example.publisher.shared.sqlite_loom_suite',
   ),
   transport: AndroidBrokerTransport(),
 );
@@ -73,7 +78,13 @@ Android clients receive the same value/event/registry/lease abstractions. `clien
 
 ## Security and failure behavior
 
-Manifest permission enforcement runs before provider code. The provider then compares calling and host signatures, validates the suite ID, resolves a canonical path inside private host database storage, and exposes only fixed operations. It never accepts SQL, table names, selections, or file paths from clients.
+Before the handshake, the client inspects the installed provider and rejects a
+missing/non-exported provider, mismatched read/write permissions, a permission
+that is not signature-level, or enabled URI grants. Manifest permission
+enforcement then runs before provider code. The provider compares calling and
+host signatures, validates the suite ID, resolves a canonical path inside
+private host database storage, and exposes only fixed operations. It never
+accepts SQL, table names, selections, or file paths from clients.
 
 Failures map to typed suite codes: missing authority/host/database is `hostUnavailable`; signing/permission rejection is `unauthorized`; range mismatch is `incompatible`; storage contention is `busy`; malformed configuration and oversized payloads are rejected before mutation.
 

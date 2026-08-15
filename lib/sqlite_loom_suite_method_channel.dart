@@ -40,6 +40,15 @@ class MethodChannelSqliteLoomSuite extends SqliteLoomSuitePlatform {
       .invokeMethod<void>('postInvalidation', {'suiteId': suiteId});
 
   @override
+  Future<Map<String, Object?>> inspectAndroidBroker(String authority) async {
+    final result = await methodChannel.invokeMapMethod<String, Object?>(
+      'inspectAndroidBroker',
+      {'authority': authority},
+    );
+    return result ?? const {};
+  }
+
+  @override
   Future<Map<String, Object?>> brokerCall(
     String authority,
     String method,

@@ -36,7 +36,12 @@ Schema version 1 creates:
 - `suite_event_acks`: recipient acknowledgements.
 - `suite_leases`: owner, opaque token, expiry, update time.
 
-Schema version 2 adds query indexes without changing row meaning. Foreign keys cascade event target/ack cleanup. All consumer-controlled values are bound parameters; raw SQL remains internal developer-authored code.
+Schema version 2 adds query indexes without changing row meaning. Schema
+version 3 adds a permanent random installation identity and optional schema
+owner to `suite_metadata`. A conflicting suite ID or schema owner fails before
+shared access. Foreign keys cascade event target/ack cleanup. All
+consumer-controlled values are bound parameters; raw SQL remains internal
+developer-authored code.
 
 ## Direct transport
 
@@ -52,7 +57,7 @@ The provider opens only `<host private databases>/sqlite_loom_suite/<validated s
 
 ## Compatibility and migration serialization
 
-Before Loom migrations run, `suite_metadata` is read when present. A schema newer than the client or a protocol outside the supported range produces `SuiteFailureCode.incompatible`, avoiding obscure SQL failures. SQLite Loom serializes migrations with a transaction and busy retry. Android clients never migrate; only the host does. Released migrations are immutable and future changes must be additive when practical.
+Before Loom migrations run, `suite_metadata` is read when present. A schema newer than the client or a protocol outside the supported range produces `SuiteFailureCode.incompatible`, avoiding obscure SQL failures. A database with unrelated tables and no suite identity is rejected unless the caller explicitly opts into adopting an existing domain database. SQLite Loom serializes migrations with a transaction and busy retry. Android clients never migrate; only the host does. Released migrations are immutable and future changes must be additive when practical.
 
 ## Delivery and lifecycle semantics
 

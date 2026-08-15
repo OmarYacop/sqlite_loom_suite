@@ -107,7 +107,7 @@ class SqliteLoomSuiteProvider : ContentProvider() {
             return Bundle().apply {
                 putInt("schemaVersion", schema)
                 putInt("protocolVersion", protocol)
-                putBoolean("compatible", protocol in minimum..maximum && schema <= 2)
+                putBoolean("compatible", protocol in minimum..maximum && schema <= 3)
             }
         }
     }

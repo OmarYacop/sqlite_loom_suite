@@ -2,6 +2,8 @@ package dev.omaryacop.sqlite_loom_suite
 
 import android.content.ContentResolver
 import android.content.Context
+import android.content.pm.PackageManager
+import android.content.pm.PermissionInfo
 import android.net.Uri
 import android.os.Bundle
 import io.flutter.embedding.engine.plugins.FlutterPlugin
@@ -12,9 +14,11 @@ import io.flutter.plugin.common.MethodChannel
 class SqliteLoomSuitePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     private lateinit var channel: MethodChannel
     private lateinit var resolver: ContentResolver
+    private lateinit var applicationContext: Context
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         resolver = binding.applicationContext.contentResolver
+        applicationContext = binding.applicationContext
         channel = MethodChannel(binding.binaryMessenger, "dev.omaryacop/sqlite_loom_suite")
         channel.setMethodCallHandler(this)
     }
@@ -22,9 +26,49 @@ class SqliteLoomSuitePlugin : FlutterPlugin, MethodChannel.MethodCallHandler {
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
             "postInvalidation" -> result.success(null)
+            "inspectAndroidBroker" -> inspectAndroidBroker(call, result)
             "brokerCall" -> brokerCall(call, result)
             else -> result.notImplemented()
         }
+    }
+
+    private fun inspectAndroidBroker(call: MethodCall, result: MethodChannel.Result) {
+        val authority = call.argument<String>("authority")
+        if (authority.isNullOrBlank()) {
+            result.error("invalid_configuration", "Missing broker authority", null)
+            return
+        }
+        val manager = applicationContext.packageManager
+        val provider = manager.resolveContentProvider(authority, PackageManager.GET_META_DATA)
+        if (provider == null) {
+            result.success(mapOf("found" to false))
+            return
+        }
+        val readPermission = provider.readPermission
+        val writePermission = provider.writePermission
+        val permission = readPermission?.takeIf { it == writePermission }
+        val signatureProtected = if (permission == null) {
+            false
+        } else {
+            try {
+                val info = manager.getPermissionInfo(permission, 0)
+                (info.protectionLevel and PermissionInfo.PROTECTION_MASK_BASE) ==
+                    PermissionInfo.PROTECTION_SIGNATURE
+            } catch (_: PackageManager.NameNotFoundException) {
+                false
+            }
+        }
+        result.success(
+            mapOf(
+                "found" to true,
+                "exported" to provider.exported,
+                "readPermission" to readPermission,
+                "writePermission" to writePermission,
+                "signatureProtected" to signatureProtected,
+                "grantUriPermissions" to provider.grantUriPermissions,
+                "packageName" to provider.packageName,
+            ),
+        )
     }
 
     private fun brokerCall(call: MethodCall, result: MethodChannel.Result) {
