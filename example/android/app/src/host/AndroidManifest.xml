@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <permission
+        android:name="example.publisher.permission.SQLITE_LOOM_SUITE"
+        android:protectionLevel="signature" />
+
+    <application>
+        <provider
+            android:name="dev.omaryacop.sqlite_loom_suite.SqliteLoomSuiteProvider"
+            android:authorities="example.publisher.shared.sqlite_loom_suite"
+            android:exported="true"
+            android:grantUriPermissions="false"
+            android:permission="example.publisher.permission.SQLITE_LOOM_SUITE" />
+    </application>
+</manifest>

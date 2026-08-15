@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dart:
+    name: Dart and Flutter (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - name: Cross-process durable-state integration
+        shell: bash
+        run: |
+          database_path="$RUNNER_TEMP/sqlite_loom_suite_process.sqlite3"
+          dart run test/support/process_writer.dart write "$database_path"
+          dart run test/support/process_writer.dart verify "$database_path"
+      - run: dart format --output=none --set-exit-if-changed lib test example/lib
+      - run: flutter analyze
+      - run: flutter test
+
+  android:
+    name: Android native and example
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: flutter pub get
+      - run: flutter build apk --debug --flavor host --target lib/android_host.dart
+        working-directory: example
+      - run: flutter build apk --debug --flavor client --target lib/android_client.dart
+        working-directory: example
+      - run: ./gradlew testDebugUnitTest
+        working-directory: example/android
+
+  apple:
+    name: Apple compile checks
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter build ios --no-codesign
+        working-directory: example
+      - run: flutter build macos
+        working-directory: example
+
+  publish:
+    name: Hosted dependency and publish validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: dart doc --validate-links
+      - run: dart pub publish --dry-run
