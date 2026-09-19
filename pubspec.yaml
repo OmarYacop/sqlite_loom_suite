@@ -27,7 +27,7 @@ dependencies:
   plugin_platform_interface: ^2.0.2
   sqflite: ^2.4.2
   sqflite_common: ">=2.5.6 <3.0.0"
-  sqlite_loom: ^0.4.0
+  sqlite_loom: ">=0.4.0 <0.6.0"
 
 dev_dependencies:
   flutter_test:
